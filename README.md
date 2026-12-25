@@ -1,47 +1,43 @@
-# Black-Scholes Hamiltonian simulation
+# Quantum Hamiltonian Simulation for Black–Scholes Option Pricing
 
-This project implements Section III of *Efficient Hamiltonian Simulation for Solving Option Price Dynamics* for a European put option.
+This project investigates a PennyLane implementation of Section III of *Efficient Hamiltonian Simulation for Solving Option Price Dynamics* for European put pricing. It compares quantum-circuit simulation with a discrete classical reference and the continuous Black–Scholes analytic solution, and studies the resources required to implement the circuit. The results do not establish a quantum advantage or demonstrate execution on a quantum computer.
 
-## Project files
+## Technical report
 
-- [`HamiltonianSimulation.ipynb`](HamiltonianSimulation.ipynb) — executable analysis notebook.
-- [`reports/HamiltonianSimulation.html`](reports/HamiltonianSimulation.html) — exported notebook for viewing without Jupyter.
-- [`references/Efficient_Hamiltonian_Simulation_for_Solving_Option_Price_Dynamics.pdf`](references/Efficient_Hamiltonian_Simulation_for_Solving_Option_Price_Dynamics.pdf) — paper implemented here.
-- [`Fundamental_Aspects/`](Fundamental_Aspects/) — original materials from the repository, kept separate from this project.
+- [Executable notebook](QuantumHamiltonianSimulation.ipynb)
+- [HTML report](reports/QuantumHamiltonianSimulation.html)
+- [PDF report](reports/QuantumHamiltonianSimulation.pdf)
+- [Source paper](references/Efficient_Hamiltonian_Simulation_for_Solving_Option_Price_Dynamics.pdf)
 
-The implementation in [`black_scholes_quantum.py`](black_scholes_quantum.py) follows the paper’s pipeline:
+The report covers the log-price grid and symmetric payoff preparation, momentum-space evolution using QFT and QSVT/FABLE, post-selection and price reconstruction. It compares pricing curves, audits polynomial and block-encoding constraints, and estimates circuit resources. Gate counts are modeled estimates, not hardware measurements.
 
-1. Encode the duplicated payoff on a periodic log-price grid, Eqs. (14)-(20).
-2. Transform to the positive-momentum basis with `qml.adjoint(qml.QFT)`, consistent with the paper's finite-difference momentum matrix and eigenvalues.
-3. Apply the bounded even polynomial through `qml.qsvt` with PennyLane’s `qml.FABLE` block encoding; coherently combine QSVT and its adjoint to select the real polynomial block.
-4. Apply the commuting drift phase and `qml.QFT` to return to position space.
-5. The control is Hadamard-transformed before and after the controlled QSVT/conjugate pair; post-select final control measurement 0 to select `(U + U†)/2`, and post-select the FABLE/QSVT encoding ancillas on 0.
-6. Recover the discrete price from the selected physical half-grid probability and payoff normalization, Eq. (25).
+## Implementation and checks
 
-The NumPy path is only a classical verification reference. `pennylane_qnode()` constructs and runs the actual quantum circuit; it does not compute or load the final evolved state. The payoff itself is the algorithm’s input state and is prepared with PennyLane’s `qml.StatePrep`, which PennyLane can decompose into elementary gates when the backend does not support native state preparation.
+- [`black_scholes_quantum.py`](black_scholes_quantum.py) contains the simulator, classical verification path and PennyLane QNode.
+- [`tests/`](tests/) contains the Python unit tests.
+- [`Fundamental_Aspects/`](Fundamental_Aspects/) preserves the original repository materials separately.
 
-## Run
+Install the Python module dependencies and run the tests from the repository root:
 
 ```bash
-pip install -r requirements.txt
+python -m pip install -r requirements.txt
 python -m unittest discover -s tests -v
 ```
 
-Example:
+The notebook may require additional analysis and visualization dependencies beyond the module requirements. For a Python example:
 
 ```python
 from black_scholes_quantum import BlackScholesConfig, BlackScholesSimulator
 
 sim = BlackScholesSimulator(BlackScholesConfig(n_qubits=8))
-result = sim.run(time=1.0, spot=50.0)
+reference = sim.run(time=1.0, spot=50.0)  # classical cross-check
+probabilities = sim.pennylane_qnode(shots=None)()
+result = sim.price_from_pennylane_probabilities(probabilities, time=1.0)
 print(result.price, result.success_probability)
-
-qnode = sim.pennylane_qnode(shots=None)  # exact probabilities on lightning.qubit
-probabilities = qnode()
-quantum_result = sim.price_from_pennylane_probabilities(probabilities, time=1.0)
-print(quantum_result.price)
 ```
 
-The existing notebook now includes the PennyLane QFT/QSVT circuit entry point. `sim.run()` remains available only for classical cross-checks against shot-based quantum results.
+The QNode prepares the payoff and evolves it as a circuit; `sim.run()` is a classical reference. Price reconstruction uses the matching point on the physical half-grid, not its reflected copy. Direct finite-shot estimation of a small point probability can be costly.
 
-The physical stock-price grid is the first half of the duplicated periodic grid. The reported price uses the joint probability of the single matching point in that half; it does not add the reflected copy. On hardware, that point probability is too small for reliable direct sampling at modest shot counts, so use amplitude estimation for a useful finite-shot price estimate.
+## Proposed next study
+
+Optimize T-count with reinforcement learning over phase-polynomial or ZX-calculus representations, checking pricing error and post-selection probability after rewrites. Use QUOPS to compare resource estimates against unoptimized and deterministic baselines. Define a Q-target as a workload/accuracy region relative to a classical solver; whether any crossover exists remains to be established.
